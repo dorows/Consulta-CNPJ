@@ -15,3 +15,5 @@ plano.md
 desafio.md
 data/downloads/*
 AGENTS.md
+.agents
+.ruff_cache

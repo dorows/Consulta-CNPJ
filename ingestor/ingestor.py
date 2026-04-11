@@ -3,9 +3,10 @@
 import os
 import tempfile
 import zipfile
-import duckdb
-from pathlib import Path
 from io import TextIOWrapper
+from pathlib import Path
+
+import duckdb
 
 from database.connection import get_connection
 from schema.colunas import COLUNAS_POR_TIPO
@@ -21,20 +22,22 @@ def tipo_do_arquivo(caminho_do_zip: Path) -> str:
     tipo_tabela = nome_base_arquivo.rstrip("0123456789")
 
     if tipo_tabela not in COLUNAS_POR_TIPO:
-        raise ValueError(f"Tipo desconhecido: '{tipo_tabela}' (arquivo: {caminho_do_zip.name})")
+        raise ValueError(
+            f"Tipo desconhecido: '{tipo_tabela}' (arquivo: {caminho_do_zip.name})"
+        )
 
     return tipo_tabela
 
 
 def _ingerir_com_fallback_utf8(
-    caminho_do_zip: Path, 
-    tipo_tabela: str, 
-    codigo_sql_colunas: str, 
-    tabela_ja_existe: bool, 
-    conexao_banco: duckdb.DuckDBPyConnection
+    caminho_do_zip: Path,
+    tipo_tabela: str,
+    codigo_sql_colunas: str,
+    tabela_ja_existe: bool,
+    conexao_banco: duckdb.DuckDBPyConnection,
 ) -> None:
     """Fallback para ler arquivos com erros de encoding.
-    
+
     Extrai o CSV, lê como cp1252, reescreve temporariamente
     em UTF-8 e então usa o read_csv nativo sem o zipfs.
     """
@@ -42,22 +45,24 @@ def _ingerir_com_fallback_utf8(
 
     with zipfile.ZipFile(caminho_do_zip) as arquivo_zip:
         nome_arquivo_interno = arquivo_zip.namelist()[0]
-        
+
         # Cria o arquivo temporário
         fd, temp_path = tempfile.mkstemp(suffix=".csv")
         # Fecha fd de menor nível para podermos abrir via open() normal abaixo
         os.close(fd)
-        
+
         try:
-            # 1. Reescreve localmente garantindo decodificação 
+            # 1. Reescreve localmente garantindo decodificação
             # usando erro replacing e encondig cp1252 validado
             with open(temp_path, "w", encoding="utf-8") as file_out:
                 with arquivo_zip.open(nome_arquivo_interno) as iter_interno:
-                    leitor = TextIOWrapper(iter_interno, encoding='cp1252', errors='replace')
+                    leitor = TextIOWrapper(
+                        iter_interno, encoding="cp1252", errors="replace"
+                    )
                     for linha in leitor:
                         file_out.write(linha)
-            
-            # 2. Re-tenta a importação nativa mas direto pelo arquivo utf-8 gerado  
+
+            # 2. Re-tenta a importação nativa mas direto pelo arquivo utf-8 gerado
             if not tabela_ja_existe:
                 conexao_banco.execute(f"""
                     CREATE TABLE {tipo_tabela} AS
@@ -109,7 +114,9 @@ def ingerir(caminho_do_zip: Path) -> None:
 
     try:
         if not tabela_ja_existe:
-            print(f"[{tipo_tabela}] Criando tabela a partir de {caminho_do_zip.name}...")
+            print(
+                f"[{tipo_tabela}] Criando tabela a partir de {caminho_do_zip.name}..."
+            )
             conexao_banco.execute(f"""
                 CREATE TABLE {tipo_tabela} AS
                 SELECT * FROM read_csv('{uri_leitura_duckdb}', sep=';', header=false,
@@ -124,11 +131,11 @@ def ingerir(caminho_do_zip: Path) -> None:
             """)
     except duckdb.InvalidInputException:
         _ingerir_com_fallback_utf8(
-            caminho_do_zip, 
-            tipo_tabela, 
-            codigo_sql_colunas, 
-            tabela_ja_existe, 
-            conexao_banco
+            caminho_do_zip,
+            tipo_tabela,
+            codigo_sql_colunas,
+            tabela_ja_existe,
+            conexao_banco,
         )
 
 
