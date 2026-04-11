@@ -1,5 +1,3 @@
-"""Singleton de conexão DuckDB com zipfs carregado."""
-
 import duckdb
 
 from config import DB_PATH

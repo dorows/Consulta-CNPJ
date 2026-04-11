@@ -1,7 +1,6 @@
-"""Ingestão de ZIPs no DuckDB."""
-
 import os
 import tempfile
+import time
 import zipfile
 from io import TextIOWrapper
 from pathlib import Path
@@ -9,15 +8,12 @@ from pathlib import Path
 import duckdb
 
 from database.connection import get_connection
-from schema.colunas import COLUNAS_POR_TIPO
+from schema.colunas import COLUNAS_DESCARTADAS, COLUNAS_POR_TIPO
+
+BUFFER_SIZE = 64 * 1024  # 64KB
 
 
 def tipo_do_arquivo(caminho_do_zip: Path) -> str:
-    """Detecta o tipo de tabela pelo nome do ZIP.
-
-    Empresas0.zip → "empresas"
-    Cnaes.zip     → "cnaes"
-    """
     nome_base_arquivo = caminho_do_zip.stem.lower()
     tipo_tabela = nome_base_arquivo.rstrip("0123456789")
 
@@ -28,33 +24,38 @@ def tipo_do_arquivo(caminho_do_zip: Path) -> str:
 
     return tipo_tabela
 
+def _montar_sql_colunas(definicao_colunas: dict[str, str]) -> str:
+    pares = [f"'{nome}': '{tipo}'" for nome, tipo in definicao_colunas.items()]
+    return f"{{{', '.join(pares)}}}"
+
+
+def _read_csv_sql(fonte: str, codigo_sql_colunas: str, encoding: str, colunas_select: list[str]) -> str:
+    select = ", ".join(colunas_select)
+    return f"""
+        SELECT {select} FROM read_csv('{fonte}', sep=';', header=false,
+            encoding='{encoding}', columns={codigo_sql_colunas},
+            strict_mode=false, parallel=true, ignore_errors=true)
+    """
 
 def _ingerir_com_fallback_utf8(
     caminho_do_zip: Path,
     tipo_tabela: str,
     codigo_sql_colunas: str,
+    colunas_select: list[str],
     tabela_ja_existe: bool,
     conexao_banco: duckdb.DuckDBPyConnection,
 ) -> None:
-    """Fallback para ler arquivos com erros de encoding.
 
-    Extrai o CSV, lê como cp1252, reescreve temporariamente
-    em UTF-8 e então usa o read_csv nativo sem o zipfs.
-    """
-    print(f"[{tipo_tabela}] Encoding latin-1 falhou, reingerindo com fallback UTF-8...")
+    print(f"  [{tipo_tabela}] Fallback cp1252 → UTF-8...")
 
     with zipfile.ZipFile(caminho_do_zip) as arquivo_zip:
         nome_arquivo_interno = arquivo_zip.namelist()[0]
 
-        # Cria o arquivo temporário
         fd, temp_path = tempfile.mkstemp(suffix=".csv")
-        # Fecha fd de menor nível para podermos abrir via open() normal abaixo
         os.close(fd)
 
         try:
-            # 1. Reescreve localmente garantindo decodificação
-            # usando erro replacing e encondig cp1252 validado
-            with open(temp_path, "w", encoding="utf-8") as file_out:
+            with open(temp_path, "w", encoding="utf-8", buffering=BUFFER_SIZE) as file_out:
                 with arquivo_zip.open(nome_arquivo_interno) as iter_interno:
                     leitor = TextIOWrapper(
                         iter_interno, encoding="cp1252", errors="replace"
@@ -62,88 +63,59 @@ def _ingerir_com_fallback_utf8(
                     for linha in leitor:
                         file_out.write(linha)
 
-            # 2. Re-tenta a importação nativa mas direto pelo arquivo utf-8 gerado
+            read_csv = _read_csv_sql(temp_path, codigo_sql_colunas, "utf-8", colunas_select)
+
             if not tabela_ja_existe:
-                conexao_banco.execute(f"""
-                    CREATE TABLE {tipo_tabela} AS
-                    SELECT * FROM read_csv('{temp_path}', sep=';', header=false,
-                        encoding='utf-8', columns={codigo_sql_colunas}, strict_mode=false, parallel=false, ignore_errors=true)
-                """)
+                conexao_banco.execute(f"CREATE TABLE {tipo_tabela} AS {read_csv}")
             else:
-                conexao_banco.execute(f"""
-                    INSERT INTO {tipo_tabela}
-                    SELECT * FROM read_csv('{temp_path}', sep=';', header=false,
-                        encoding='utf-8', columns={codigo_sql_colunas}, strict_mode=false, parallel=false, ignore_errors=true)
-                """)
+                conexao_banco.execute(f"INSERT INTO {tipo_tabela} {read_csv}")
 
         finally:
-            # Garante que o arquivo de até +3gb será deletado
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
 
 def ingerir(caminho_do_zip: Path) -> None:
-    """Ingere um arquivo ZIP no DuckDB.
-
-    Cria a tabela se não existir, ou insere os dados se já existir.
-    """
     tipo_tabela = tipo_do_arquivo(caminho_do_zip)
     definicao_colunas = COLUNAS_POR_TIPO[tipo_tabela]
+
+    descartadas = COLUNAS_DESCARTADAS.get(tipo_tabela, set())
+    colunas_select = [col for col in definicao_colunas if col not in descartadas]
 
     with zipfile.ZipFile(caminho_do_zip) as arquivo_zip:
         nome_arquivo_interno = arquivo_zip.namelist()[0]
 
     caminho_absoluto = caminho_do_zip.absolute()
-    uri_leitura_duckdb = f"zip://{caminho_absoluto}/{nome_arquivo_interno}"
+    uri = f"zip://{caminho_absoluto}/{nome_arquivo_interno}"
 
-    # 3. Montar string SQL de colunas
-    # duckdb read_csv columns syntax: {'col1': 'VARCHAR', 'col2': 'VARCHAR'}
-    lista_colunas_formatadas = []
-    for nome_coluna, tipo_dado in definicao_colunas.items():
-        coluna_formatada = f"'{nome_coluna}': '{tipo_dado}'"
-        lista_colunas_formatadas.append(coluna_formatada)
-
-    string_colunas_juntas = ", ".join(lista_colunas_formatadas)
-    codigo_sql_colunas = f"{{{string_colunas_juntas}}}"
-
+    codigo_sql_colunas = _montar_sql_colunas(definicao_colunas)
     conexao_banco = get_connection()
 
-    query_verifica_tabela = f"SELECT COUNT(*) FROM information_schema.tables WHERE table_name = '{tipo_tabela}'"
-    resultado_contagem = conexao_banco.execute(query_verifica_tabela).fetchone()[0]
-    tabela_ja_existe = resultado_contagem > 0
+    resultado = conexao_banco.execute(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?",
+        [tipo_tabela],
+    ).fetchone()[0]
+    tabela_ja_existe = resultado > 0
+
+    read_csv = _read_csv_sql(uri, codigo_sql_colunas, "latin-1", colunas_select)
 
     try:
         if not tabela_ja_existe:
-            print(
-                f"[{tipo_tabela}] Criando tabela a partir de {caminho_do_zip.name}..."
-            )
-            conexao_banco.execute(f"""
-                CREATE TABLE {tipo_tabela} AS
-                SELECT * FROM read_csv('{uri_leitura_duckdb}', sep=';', header=false,
-                    encoding='latin-1', columns={codigo_sql_colunas}, strict_mode=false, parallel=false, ignore_errors=true)
-            """)
+            conexao_banco.execute(f"CREATE TABLE {tipo_tabela} AS {read_csv}")
         else:
-            print(f"[{tipo_tabela}] Inserindo dados de {caminho_do_zip.name}...")
-            conexao_banco.execute(f"""
-                INSERT INTO {tipo_tabela}
-                SELECT * FROM read_csv('{uri_leitura_duckdb}', sep=';', header=false,
-                    encoding='latin-1', columns={codigo_sql_colunas}, strict_mode=false, parallel=false, ignore_errors=true)
-            """)
+            conexao_banco.execute(f"INSERT INTO {tipo_tabela} {read_csv}")
     except duckdb.InvalidInputException:
         _ingerir_com_fallback_utf8(
             caminho_do_zip,
             tipo_tabela,
             codigo_sql_colunas,
+            colunas_select,
             tabela_ja_existe,
             conexao_banco,
         )
 
 
 def ingerir_todos(diretorio_downloads: Path) -> None:
-    """Ingere todos os ZIPs de um diretório.
-
-    Ingere tabelas de referência primeiro e as particionadas depois.
-    """
     arquivos_zip_encontrados = list(diretorio_downloads.glob("*.zip"))
     if not arquivos_zip_encontrados:
         print(f"Nenhum arquivo ZIP encontrado em {diretorio_downloads}")
@@ -153,25 +125,41 @@ def ingerir_todos(diretorio_downloads: Path) -> None:
     arquivos_grandes = []
 
     for arquivo in arquivos_zip_encontrados:
-        ultimo_caractere = arquivo.stem[-1]
-        eh_digito = ultimo_caractere.isdigit()
-
-        if not eh_digito:
-            arquivos_referencia.append(arquivo)
-        else:
+        if arquivo.stem[-1].isdigit():
             arquivos_grandes.append(arquivo)
+        else:
+            arquivos_referencia.append(arquivo)
 
-    arquivos_referencia.sort(key=lambda obj_arquivo: obj_arquivo.name)
-    arquivos_grandes.sort(key=lambda obj_arquivo: obj_arquivo.name)
+    arquivos_referencia.sort(key=lambda a: a.name)
+    arquivos_grandes.sort(key=lambda a: a.name)
 
-    print(
-        f"Iniciando ingestão de {len(arquivos_referencia)} referências e {len(arquivos_grandes)} arquivos grandes."
-    )
+    total = len(arquivos_referencia) + len(arquivos_grandes)
+    print(f"Ingestão: {len(arquivos_referencia)} referências + {len(arquivos_grandes)} particionadas = {total} arquivos")
 
-    for arquivo_ref in arquivos_referencia:
-        ingerir(arquivo_ref)
+    conexao = get_connection()
+    contador = 0
 
-    for arquivo_gnd in arquivos_grandes:
-        ingerir(arquivo_gnd)
+    for arquivo in arquivos_referencia:
+        contador += 1
+        print(f"[{contador}/{total}] {arquivo.name}")
+        ingerir(arquivo)
 
-    print("Ingestão concluída com sucesso!")
+    tipo_anterior = None
+    for arquivo in arquivos_grandes:
+        contador += 1
+        tipo_atual = tipo_do_arquivo(arquivo)
+
+        if tipo_anterior and tipo_atual != tipo_anterior:
+            print(f"  Checkpoint após {tipo_anterior}...")
+            conexao.execute("CHECKPOINT;")
+
+        print(f"[{contador}/{total}] {arquivo.name}")
+        inicio = time.time()
+        ingerir(arquivo)
+        duracao = time.time() - inicio
+        print(f"  {duracao:.0f}s")
+
+        tipo_anterior = tipo_atual
+
+    conexao.execute("CHECKPOINT;")
+    print("Ingestão concluida!")

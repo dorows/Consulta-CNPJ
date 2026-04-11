@@ -1,4 +1,5 @@
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import requests
@@ -8,6 +9,7 @@ from config import (
     DOWNLOAD_CHUNK_SIZE,
     DOWNLOAD_RETRIES,
     DOWNLOAD_TIMEOUT,
+    DOWNLOAD_WORKERS,
     DOWNLOADS_DIR,
     SHARE_TOKEN,
 )
@@ -20,10 +22,13 @@ def baixar_mes_mais_recente() -> list[Path]:
 
     DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
-    baixados = []
-    for arquivo in arquivos:
-        path = _baixar(arquivo)
-        baixados.append(path)
+    print(f"Baixando {len(arquivos)} arquivos com {DOWNLOAD_WORKERS} workers...")
+
+    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
+        futuros = {executor.submit(_baixar, arq): arq for arq in arquivos}
+        baixados = []
+        for futuro in as_completed(futuros):
+            baixados.append(futuro.result())
 
     return baixados
 
@@ -32,8 +37,12 @@ def _baixar(arquivo: RemoteFile):
     dest = DOWNLOADS_DIR / arquivo.name
 
     if dest.exists():
-        print(f"{arquivo.name} já existe, pulando.")
-        return dest
+        tamanho_local = dest.stat().st_size
+        if arquivo.size > 0 and tamanho_local >= arquivo.size:
+            print(f"{arquivo.name} completo, pulando.")
+            return dest
+        if arquivo.size > 0 and tamanho_local < arquivo.size:
+            print(f"{arquivo.name} incompleto ({tamanho_local // 1024 // 1024}MB/{arquivo.size // 1024 // 1024}MB), continuando...")
 
     for tentativa in range(1, DOWNLOAD_RETRIES + 1):
         try:

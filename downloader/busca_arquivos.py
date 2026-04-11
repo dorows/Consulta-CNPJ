@@ -27,8 +27,6 @@ def request_conteudo(url_root: str) -> ET.Element:
     response.raise_for_status()
     return ET.fromstring(response.text)
 
-
-# recebe o retorno de request_conteudo
 def extrair_referencias_download(root: ET.Element) -> list[str]:
     hrefs = []
 
@@ -44,20 +42,13 @@ def extrair_referencias_download(root: ET.Element) -> list[str]:
 
     return hrefs
 
-
-# listar meses disponiveis em ordem, precisa ser util, depois quero uma funcao que consiga um mes inteiro
-# e outra que baixa o minimo do mes para testes
 def meses_disponiveis() -> list[str]:
     root = request_conteudo(WEBDAV_ROOT)
     hrefs = extrair_referencias_download(root)
 
     meses = []
     for href in hrefs:
-        # cada href é algo como "/public.php/dav/files/TOKEN/2026-03/"
-        # pega o último segmento sem a barra
         segmento = href.rstrip("/").split("/")[-1]
-
-        # filtra só os que têm formato YYYY-MM
         if len(segmento) == 7 and segmento[4] == "-":
             meses.append(segmento)
 

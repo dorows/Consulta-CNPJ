@@ -1,21 +1,16 @@
-"""Interface web Streamlit para consulta de dados CNPJ."""
-
 import sys
 from pathlib import Path
 
-# Adiciona raiz do projeto ao path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import streamlit as st
+
 from database import queries
 
 st.set_page_config(
     page_title="Consulta CNPJ",
-    page_icon="🏢",
     layout="wide",
 )
-
-# ── Busca ────────────────────────────────────────────────────────────────────
 
 st.title("Consulta CNPJ - Receita Federal")
 
@@ -49,8 +44,6 @@ filtros = {
     "cnae": filtro_cnae or None,
 }
 
-# ── Resultados ───────────────────────────────────────────────────────────────
-
 if termo.strip():
     pagina = st.session_state.get("pagina", 1)
 
@@ -66,7 +59,6 @@ if termo.strip():
 
     st.caption(f"{total} empresa(s) encontrada(s)")
 
-    # Tabela de resultados
     selecao = st.dataframe(
         df,
         use_container_width=True,
@@ -75,8 +67,9 @@ if termo.strip():
         selection_mode="single-row",
     )
 
-    # Paginacao
-    total_paginas = (total + queries.RESULTADOS_POR_PAGINA - 1) // queries.RESULTADOS_POR_PAGINA
+    total_paginas = (
+        total + queries.RESULTADOS_POR_PAGINA - 1
+    ) // queries.RESULTADOS_POR_PAGINA
     if total_paginas > 1:
         col_ant, col_info, col_prox = st.columns([1, 2, 1])
         with col_info:
@@ -90,16 +83,18 @@ if termo.strip():
                 st.session_state["pagina"] = pagina + 1
                 st.rerun()
 
-    # ── Detalhe da empresa selecionada ───────────────────────────────────────
-
     linhas_selecionadas = selecao.get("selection", {}).get("rows", [])
-    if linhas_selecionadas:
+    if total == 1:
+        cnpj_basico = df.iloc[0]["CNPJ Basico"]
+    elif linhas_selecionadas:
         idx = linhas_selecionadas[0]
         cnpj_basico = df.iloc[idx]["CNPJ Basico"]
+    else:
+        cnpj_basico = None
 
+    if cnpj_basico:
         st.divider()
 
-        # Dados cadastrais
         dados = queries.obter_dados_cadastrais(cnpj_basico)
         if dados:
             st.subheader(f"{dados['razao_social']}")
@@ -114,7 +109,26 @@ if termo.strip():
             c5.markdown(f"**Natureza Juridica:** {dados['natureza_juridica']}")
             c6.markdown(f"**Capital Social:** R$ {dados['capital_social']}")
 
-        # Estabelecimentos e Socios lado a lado
+        stats = queries.obter_estatisticas_empresa(cnpj_basico)
+
+        st.subheader("Resumo")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Estabelecimentos", stats["total_estabelecimentos"])
+        c2.metric("Ativos", stats["estabelecimentos_ativos"])
+        c3.metric("Filiais", stats["filiais"])
+        c4.metric("Socios", stats["total_socios"])
+
+        c5, c6, c7 = st.columns(3)
+        if stats["idade_anos"] is not None:
+            c5.metric("Idade", f"{stats['idade_anos']} anos")
+        if stats["ufs"]:
+            c6.markdown(f"**UFs:** {', '.join(stats['ufs'])}")
+        if stats["atividades"]:
+            c7.markdown(f"**Atividades:** {', '.join(stats['atividades'][:3])}")
+
+        if stats["motivos_baixa"]:
+            st.warning(f"Motivo(s) de baixa: {', '.join(stats['motivos_baixa'])}")
+
         col_estab, col_socios = st.columns(2)
 
         with col_estab:

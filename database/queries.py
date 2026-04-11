@@ -1,12 +1,9 @@
-"""Queries de consulta ao banco DuckDB para a interface web."""
-
 import duckdb
 import pandas as pd
 
 from database.connection import get_connection
 
 
-# Mapeamento de códigos para descrições legíveis
 SITUACAO_CADASTRAL = {
     1: "Nula",
     2: "Ativa",
@@ -37,7 +34,6 @@ RESULTADOS_POR_PAGINA = 50
 
 
 def _aplicar_filtros_estabelecimento(where: list[str], params: list, filtros: dict) -> None:
-    """Adiciona cláusulas WHERE baseadas nos filtros da interface."""
     if filtros.get("uf"):
         where.append("e.uf = ?")
         params.append(filtros["uf"])
@@ -55,11 +51,6 @@ def _aplicar_filtros_estabelecimento(where: list[str], params: list, filtros: di
 
 
 def buscar_empresas(termo: str, filtros: dict | None = None, pagina: int = 1) -> tuple[pd.DataFrame, int]:
-    """Busca empresas por razão social ou CNPJ.
-
-    Detecta automaticamente se o termo é CNPJ (dígitos) ou razão social (texto).
-    Retorna (dataframe, total_resultados).
-    """
     con = get_connection()
     filtros = filtros or {}
 
@@ -81,7 +72,6 @@ def buscar_empresas(termo: str, filtros: dict | None = None, pagina: int = 1) ->
 
     clausula_where = " AND ".join(where)
 
-    # Conta total
     sql_count = f"""
         SELECT COUNT(DISTINCT emp.cnpj_basico)
         FROM empresas emp
@@ -122,7 +112,6 @@ def buscar_empresas(termo: str, filtros: dict | None = None, pagina: int = 1) ->
 
 
 def obter_dados_cadastrais(cnpj_basico: str) -> dict | None:
-    """Dados cadastrais principais de uma empresa."""
     con = get_connection()
 
     sql = """
@@ -157,7 +146,6 @@ def obter_dados_cadastrais(cnpj_basico: str) -> dict | None:
 
 
 def obter_estabelecimentos(cnpj_basico: str) -> pd.DataFrame:
-    """Lista estabelecimentos vinculados a uma empresa."""
     con = get_connection()
 
     sql = """
@@ -187,7 +175,6 @@ def obter_estabelecimentos(cnpj_basico: str) -> pd.DataFrame:
 
 
 def obter_socios(cnpj_basico: str) -> pd.DataFrame:
-    """Quadro de Sócios e Administradores (QSA)."""
     con = get_connection()
 
     sql = """
@@ -210,8 +197,69 @@ def obter_socios(cnpj_basico: str) -> pd.DataFrame:
     return con.execute(sql, [cnpj_basico]).fetchdf()
 
 
+def obter_estatisticas_empresa(cnpj_basico: str) -> dict:
+    con = get_connection()
+
+    stats = {}
+
+    row = con.execute("""
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN situacao_cadastral = 2 THEN 1 ELSE 0 END) AS ativas,
+            SUM(CASE WHEN situacao_cadastral = 8 THEN 1 ELSE 0 END) AS baixadas,
+            SUM(CASE WHEN matriz_filial = 2 THEN 1 ELSE 0 END) AS filiais,
+            MIN(data_inicio_atividade) AS data_mais_antiga
+        FROM estabelecimentos
+        WHERE cnpj_basico = ?
+    """, [cnpj_basico]).fetchone()
+
+    stats["total_estabelecimentos"] = row[0]
+    stats["estabelecimentos_ativos"] = row[1]
+    stats["estabelecimentos_baixados"] = row[2]
+    stats["filiais"] = row[3]
+    stats["data_inicio"] = row[4]
+
+    if row[4] and row[4] != "00000000" and len(row[4]) == 8:
+        try:
+            ano = int(row[4][:4])
+            stats["idade_anos"] = 2026 - ano
+        except ValueError:
+            stats["idade_anos"] = None
+    else:
+        stats["idade_anos"] = None
+
+    qtd_socios = con.execute("""
+        SELECT COUNT(*) FROM socios WHERE cnpj_basico = ?
+    """, [cnpj_basico]).fetchone()[0]
+    stats["total_socios"] = qtd_socios
+
+    ufs = con.execute("""
+        SELECT DISTINCT uf FROM estabelecimentos
+        WHERE cnpj_basico = ? AND uf IS NOT NULL
+        ORDER BY uf
+    """, [cnpj_basico]).fetchall()
+    stats["ufs"] = [r[0] for r in ufs]
+
+    cnaes = con.execute("""
+        SELECT DISTINCT c.descricao
+        FROM estabelecimentos e
+        JOIN cnaes c ON e.cnae_principal = c.codigo
+        WHERE e.cnpj_basico = ?
+    """, [cnpj_basico]).fetchall()
+    stats["atividades"] = [r[0] for r in cnaes]
+
+    motivo = con.execute("""
+        SELECT DISTINCT mot.descricao
+        FROM estabelecimentos e
+        JOIN motivos mot ON e.motivo_situacao = mot.codigo
+        WHERE e.cnpj_basico = ? AND e.situacao_cadastral = 8
+    """, [cnpj_basico]).fetchall()
+    stats["motivos_baixa"] = [r[0] for r in motivo]
+
+    return stats
+
+
 def listar_ufs() -> list[str]:
-    """Lista UFs disponíveis no banco."""
     con = get_connection()
     rows = con.execute("""
         SELECT DISTINCT uf FROM estabelecimentos
