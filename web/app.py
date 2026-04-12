@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -68,7 +69,7 @@ def renderizar_paginacao(pagina_atual: int, total_resultados: int) -> None:
             st.rerun()
 
 
-def extrair_cnpj_selecionado(df: pd.DataFrame, selecao: dict, total: int) -> str | None:
+def extrair_cnpj_selecionado(df: pd.DataFrame, selecao: Any, total: int) -> str | None:
     if total == 1:
         return df.iloc[0]["CNPJ Basico"]
 

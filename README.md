@@ -9,6 +9,10 @@ Aplicacao para consulta de dados publicos do CNPJ, com dados da Receita Federal 
 - Interface web para buscar empresas por razao social, CNPJ, UF, situacao cadastral e CNAE
 - Mostra dados cadastrais, estabelecimentos, socios e estatisticas da empresa
 
+## Requisitos
+
+- Python 3.14+
+
 ## Como rodar
 
 ### Com pip
@@ -19,8 +23,8 @@ cd desafio-ceos
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python main.py # faz download e ingestão dos dados
-streamlit run web/app.py # roda a pagina web
+python main.py            # faz download e ingestao dos dados
+streamlit run web/app.py  # roda a pagina web
 ```
 
 ### Com uv
@@ -33,13 +37,14 @@ uv run main.py
 uv run streamlit run web/app.py
 ```
 
-A interface abre automaticamente no navegador.
+### Tempo estimado do pipeline
 
-```bash
-python main.py
-```
+O `main.py` baixa ~7GB de dados da Receita Federal e carrega no DuckDB. E um processo pesado:
 
-Isso baixa os arquivos da Receita Federal e carrega no DuckDB. Demora bastante.
+- **Download**: ~15 min (depende da conexao)
+- **Ingestao**: ~5 min (depende do hardware, usa bastante CPU e disco)
+
+Apos concluir, rode o Streamlit e a interface abre automaticamente no navegador.
 
 ## Estrutura do projeto
 

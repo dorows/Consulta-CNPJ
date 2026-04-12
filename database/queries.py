@@ -1,4 +1,3 @@
-import duckdb
 import pandas as pd
 
 from database.connection import get_connection
@@ -79,7 +78,8 @@ def buscar_empresas(termo: str, filtros: dict | None = None, pagina: int = 1) ->
         LEFT JOIN municipios m ON e.cod_municipio = m.codigo
         WHERE {clausula_where}
     """
-    total = con.execute(sql_count, params).fetchone()[0]
+    resultado = con.execute(sql_count, params).fetchone()
+    total = resultado[0] if resultado else 0
 
     offset = (pagina - 1) * RESULTADOS_POR_PAGINA
 
@@ -213,6 +213,9 @@ def obter_estatisticas_empresa(cnpj_basico: str) -> dict:
         WHERE cnpj_basico = ?
     """, [cnpj_basico]).fetchone()
 
+    if row is None:
+        return stats
+
     stats["total_estabelecimentos"] = row[0]
     stats["estabelecimentos_ativos"] = row[1]
     stats["estabelecimentos_baixados"] = row[2]
@@ -228,9 +231,10 @@ def obter_estatisticas_empresa(cnpj_basico: str) -> dict:
     else:
         stats["idade_anos"] = None
 
-    qtd_socios = con.execute("""
+    resultado_socios = con.execute("""
         SELECT COUNT(*) FROM socios WHERE cnpj_basico = ?
-    """, [cnpj_basico]).fetchone()[0]
+    """, [cnpj_basico]).fetchone()
+    qtd_socios = resultado_socios[0] if resultado_socios else 0
     stats["total_socios"] = qtd_socios
 
     ufs = con.execute("""

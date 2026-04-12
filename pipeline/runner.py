@@ -33,5 +33,6 @@ def executar() -> None:
         print("Nenhuma tabela encontrada no banco de dados!")
     else:
         for (nome_tabela,) in tabelas:
-            qtd = con.execute(f"SELECT COUNT(*) FROM {nome_tabela}").fetchone()[0]
+            resultado = con.execute(f"SELECT COUNT(*) FROM {nome_tabela}").fetchone()
+            qtd = resultado[0] if resultado else 0
             print(f"Tabela '{nome_tabela}': {qtd:,} registros")

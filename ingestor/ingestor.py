@@ -94,8 +94,8 @@ def ingerir(caminho_do_zip: Path) -> None:
     resultado = conexao_banco.execute(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?",
         [tipo_tabela],
-    ).fetchone()[0]
-    tabela_ja_existe = resultado > 0
+    ).fetchone()
+    tabela_ja_existe = resultado is not None and resultado[0] > 0
 
     read_csv = _read_csv_sql(uri, codigo_sql_colunas, "latin-1", colunas_select)
 
