@@ -86,4 +86,6 @@ def mes_mais_recente() -> str:
     months = meses_disponiveis()
     if not months:
         raise RuntimeError("Nenhum mês encontrado no WebDAV da Receita Federal.")
-    return months[-1]
+    mes = months[-1]
+    print(f"Mês mais recente encontrado: {mes}")
+    return mes
