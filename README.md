@@ -44,7 +44,11 @@ O `main.py` baixa ~7GB de dados da Receita Federal e carrega no DuckDB. E um pro
 - **Download**: ~15 min (depende da conexao)
 - **Ingestao**: ~5 min (depende do hardware, usa bastante CPU e disco)
 
-Apos concluir, rode o Streamlit e a interface abre automaticamente no navegador.
+Se você já possui os arquivos `.zip` do mês mais recente da Receita Federal, basta colocá-los em `data/downloads/` antes de rodar o `main.py`. O pipeline detecta os arquivos já presentes e pula o download, fazendo apenas a ingestão.
+
+Para rodar o pipeline novamente, é necessário deletar o arquivo do banco manualmente (`data/cnpj.duckdb`) antes de executar o `main.py`.
+
+Após concluir, rode o Streamlit e a interface abre automaticamente no navegador.
 
 ## Estrutura do projeto
 
