@@ -16,8 +16,11 @@ Aplicacao para consulta de dados publicos do CNPJ, com dados da Receita Federal 
 ```bash
 git clone https://github.com/dorows/desafio-ceos.git
 cd desafio-ceos
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run web/app.py
+python main.py # faz download e ingestão dos dados
+streamlit run web/app.py # roda a pagina web
 ```
 
 ### Com uv
@@ -26,14 +29,11 @@ streamlit run web/app.py
 git clone https://github.com/dorows/desafio-ceos.git
 cd desafio-ceos
 uv sync
+uv run main.py
 uv run streamlit run web/app.py
 ```
 
 A interface abre automaticamente no navegador.
-
-## Pipeline de ingestao (opcional)
-
-O banco de dados ja vem pre-carregado com dados de Santa Catarina. Se quiser rodar a ingestao completa com todos os estados (~6.9GB de download, ~60 milhoes de registros):
 
 ```bash
 python main.py
