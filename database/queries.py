@@ -263,7 +263,7 @@ def listar_ufs() -> list[str]:
     con = get_connection()
     rows = con.execute("""
         SELECT DISTINCT uf FROM estabelecimentos
-        WHERE uf IS NOT NULL
+        WHERE uf IS NOT NULL AND LENGTH(uf) = 2
         ORDER BY uf
     """).fetchall()
     return [r[0] for r in rows]

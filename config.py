@@ -16,3 +16,6 @@ DOWNLOAD_TIMEOUT = 120
 DOWNLOAD_RETRIES = 3
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024  # 1MB
 DOWNLOAD_WORKERS = 2  # servidor da Receita limita conexões, 4 falha
+
+# Metadados do pipeline
+METADATA_PATH = DATA_DIR / "metadata.json"
