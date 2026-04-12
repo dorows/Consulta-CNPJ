@@ -65,3 +65,11 @@ Apos concluir, rode o Streamlit e a interface abre automaticamente no navegador.
 - DuckDB
 - Streamlit
 - Dados: Receita Federal (https://dados.gov.br/dados/conjuntos-dados/cadastro-nacional-da-pessoa-juridica---cnpj)
+
+## Uso de IA
+
+Foram utilizados os modelos Claude Opus 4.6 (via Claude Code) e Gemini 3.1 Preview para auxiliar no entendimento do funcionamento da base de dados da Receita Federal e na assistência à escrita do código.
+
+## Vídeo de apresentação
+
+[Assistir no YouTube](https://youtu.be/3C-nRRgT2Zc)
